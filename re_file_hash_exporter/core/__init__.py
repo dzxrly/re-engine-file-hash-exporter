@@ -1,1 +1,1 @@
-"""Core scanning, config, PAK hash, and suffix discovery logic."""
+"""Extract registered resource versions and build suffix map configurations."""

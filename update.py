@@ -17,11 +17,8 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
     import tomli as tomllib  # type: ignore[no-redef]
 
-from re_file_hash_exporter.core.config.builder import build_config_text
-from re_file_hash_exporter.core.constants import IGNORED_RESOURCE_EXTENSIONS
-from re_file_hash_exporter.core.dmp.parser import resource_suffix_from_path
-from re_file_hash_exporter.core.versions.profiles import profile_languages_from_data
-
+from re_file_hash_exporter.core.config.builder import build_config_text, valid_extension
+from re_file_hash_exporter.core.constants import IGNORED_RESOURCE_EXTENSIONS, LANGUAGES
 
 # Replace this with a GitHub-compatible mirror base URL when needed.
 PROXY_URL = "https://github.com"
@@ -33,6 +30,54 @@ DEFAULT_TOML_PATH = ROOT / "universal_config.toml"
 EKEY_REE_PAK_TOOL_REPOSITORY = "Ekey/REE.PAK.Tool.git"
 EKEY_REE_PAK_TOOL_REF = "main"
 MERGED_TOP_LEVEL_KEYS = ("version", "description", "languages")
+
+
+TAG_SUFFIXES = {language.lower() for language in LANGUAGES} | {
+    "x64",
+    "stm",
+    "nsw",
+    "msg",
+}
+
+
+def resource_suffix_from_path(
+    path: str,
+) -> tuple[tuple[str, int] | None, tuple[str, str] | None]:
+    normalized = (
+        path.strip()
+        .replace(
+            "\\",
+            "/",
+        )
+        .lstrip("@/")
+    )
+    if "/" not in normalized:
+        return None, None
+    tail = normalized.rsplit(
+        sep="/",
+        maxsplit=1,
+    )[-1]
+    if not 0 < tail.find(".") < len(tail) - 1:
+        return None, None
+    parts = tail.lower().split(sep=".")
+    while parts and parts[-1] in TAG_SUFFIXES:
+        parts.pop()
+    if len(parts) < 2:
+        return None, None
+    if len(parts) >= 3 and parts[-1].isdigit():
+        extension = parts[-2]
+        if (
+            valid_extension(extension=extension)
+            and extension not in IGNORED_RESOURCE_EXTENSIONS
+        ):
+            return (extension, int(parts[-1])), None
+    extension = parts[-1]
+    if (
+        valid_extension(extension=extension)
+        and extension not in IGNORED_RESOURCE_EXTENSIONS
+    ):
+        return None, (extension, normalized)
+    return None, None
 
 
 class ProfileUpdateError(ValueError):
@@ -155,7 +200,9 @@ def load_profile_toml(path: Path) -> dict[str, Any]:
     return data
 
 
-def merge_profile_data(target: dict[str, Any], incoming: Mapping[str, Any], source: Path | None = None) -> list[str]:
+def merge_profile_data(
+    target: dict[str, Any], incoming: Mapping[str, Any], source: Path | None = None
+) -> list[str]:
     label = source or Path("<toml>")
     updated_extensions: list[str] = []
     _remove_ignored_profile_extensions(target)
@@ -170,7 +217,9 @@ def merge_profile_data(target: dict[str, Any], incoming: Mapping[str, Any], sour
             raise ProfileUpdateError(f"{label}: suffix_types must be a table.")
         current = target.setdefault("suffix_types", {})
         if not isinstance(current, dict):
-            raise ProfileUpdateError("file_suffix_profiles.json: suffix_types must be an object.")
+            raise ProfileUpdateError(
+                "file_suffix_profiles.json: suffix_types must be an object."
+            )
         for key, value in suffix_types.items():
             current[str(key)] = _normalize_value(value)
 
@@ -183,7 +232,9 @@ def merge_profile_data(target: dict[str, Any], incoming: Mapping[str, Any], sour
 
     target_extensions = target.setdefault("extensions", {})
     if not isinstance(target_extensions, dict):
-        raise ProfileUpdateError("file_suffix_profiles.json: extensions must be an object.")
+        raise ProfileUpdateError(
+            "file_suffix_profiles.json: extensions must be an object."
+        )
 
     for extension, profile in incoming_extensions.items():
         normalized_extension = _normalize_extension_key(extension, label)
@@ -191,7 +242,9 @@ def merge_profile_data(target: dict[str, Any], incoming: Mapping[str, Any], sour
             target_extensions.pop(normalized_extension, None)
             continue
         if not isinstance(profile, Mapping):
-            raise ProfileUpdateError(f"{label}: extensions.{extension} must be a table.")
+            raise ProfileUpdateError(
+                f"{label}: extensions.{extension} must be a table."
+            )
         current_profile = target_extensions.setdefault(normalized_extension, {})
         if not isinstance(current_profile, dict):
             current_profile = {}
@@ -219,16 +272,18 @@ def merge_ree_project_list_sources(
         stats.files += 1
         for line in lines:
             stats.lines += 1
-            suffix, _missing = resource_suffix_from_path(line)
+            suffix, _missing = resource_suffix_from_path(path=line)
             if not suffix:
                 continue
             extension, version = suffix
             versions_by_extension[extension].add(version)
             stats.versioned_paths += 1
 
-    stats.updated_extensions, stats.new_extensions, stats.skipped_date_code_versions = merge_ree_versions(
-        target,
-        versions_by_extension,
+    stats.updated_extensions, stats.new_extensions, stats.skipped_date_code_versions = (
+        merge_ree_versions(
+            target,
+            versions_by_extension,
+        )
     )
     return stats
 
@@ -240,7 +295,9 @@ def merge_ree_versions(
     _remove_ignored_profile_extensions(target)
     target_extensions = target.setdefault("extensions", {})
     if not isinstance(target_extensions, dict):
-        raise ProfileUpdateError("file_suffix_profiles.json: extensions must be an object.")
+        raise ProfileUpdateError(
+            "file_suffix_profiles.json: extensions must be an object."
+        )
 
     updated_extensions: set[str] = set()
     new_extensions: set[str] = set()
@@ -249,7 +306,9 @@ def merge_ree_versions(
     for extension, versions in sorted(versions_by_extension.items()):
         if not versions:
             continue
-        normalized_extension = _normalize_extension_key(extension, Path("<ree-projects>"))
+        normalized_extension = _normalize_extension_key(
+            extension, Path("<ree-projects>")
+        )
         if normalized_extension in IGNORED_RESOURCE_EXTENSIONS:
             target_extensions.pop(normalized_extension, None)
             continue
@@ -264,7 +323,9 @@ def merge_ree_versions(
                 suffix_type = "date_code"
                 profile["suffix_type"] = suffix_type
                 profile.setdefault("date_format", "YYMMDD")
-                profile.setdefault("tail_width", _detect_date_code_tail_width(versions) or 3)
+                profile.setdefault(
+                    "tail_width", _detect_date_code_tail_width(versions) or 3
+                )
             else:
                 suffix_type = "numeric"
                 profile["suffix_type"] = suffix_type
@@ -283,7 +344,9 @@ def merge_ree_versions(
 
 def iter_github_ree_project_list_sources() -> Iterator[tuple[str, Iterator[str]]]:
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="ree-pak-tool-", dir=RUNTIME_DIR) as temp_dir:
+    with tempfile.TemporaryDirectory(
+        prefix="ree-pak-tool-", dir=RUNTIME_DIR
+    ) as temp_dir:
         clone_path = Path(temp_dir) / "REE.PAK.Tool"
         _clone_ree_pak_tool(clone_path)
         projects_dir = clone_path / "Projects"
@@ -305,14 +368,19 @@ def save_profile_toml(path: Path, data: Mapping[str, Any]) -> None:
 
 
 def profile_data_to_toml(data: Mapping[str, Any]) -> str:
-    return build_config_text(profile_data_to_suffix_counts(data), languages=_profile_languages(data))
+    return build_config_text(
+        suffix_counts=profile_data_to_suffix_counts(data=data),
+        languages=profile_languages_from_data(data=data),
+    )
 
 
 def profile_data_to_suffix_counts(data: Mapping[str, Any]) -> dict[str, Counter[int]]:
     suffix_counts: dict[str, Counter[int]] = {}
     extensions = data.get("extensions", {})
     if not isinstance(extensions, Mapping):
-        raise ProfileUpdateError("file_suffix_profiles.json: extensions must be an object.")
+        raise ProfileUpdateError(
+            "file_suffix_profiles.json: extensions must be an object."
+        )
 
     for extension, profile in extensions.items():
         normalized_extension = _normalize_extension_key(extension, Path("<profiles>"))
@@ -322,28 +390,53 @@ def profile_data_to_suffix_counts(data: Mapping[str, Any]) -> dict[str, Counter[
             continue
         versions = _profile_versions(profile)
         if versions:
-            suffix_counts[normalized_extension] = Counter({version: 1 for version in versions})
+            suffix_counts[normalized_extension] = Counter(
+                {version: 1 for version in versions}
+            )
     return suffix_counts
 
 
-def _profile_languages(data: Mapping[str, Any]) -> list[str]:
-    try:
-        return profile_languages_from_data(dict(data), source="file_suffix_profiles.json")
-    except ValueError as exc:
-        raise ProfileUpdateError(str(exc)) from exc
+def profile_languages_from_data(
+    data: Mapping[str, Any], source: str = "file_suffix_profiles.json"
+) -> list[str]:
+    values = data.get("languages")
+    if values is None:
+        return ["Ja", "En"]
+    if not isinstance(
+        values,
+        list,
+    ):
+        raise ProfileUpdateError(f"{source}: `languages` must be a string array.")
+    languages: list[str] = []
+    for value in values:
+        if not isinstance(
+            value,
+            str,
+        ):
+            raise ProfileUpdateError(
+                f"{source}: `languages` must contain only strings."
+            )
+        language = value.strip()
+        if language and language not in languages:
+            languages.append(language)
+    return languages or ["Ja", "En"]
 
 
 def _profile_versions(profile: Mapping[str, Any]) -> list[int]:
     suffix_type = str(profile.get("suffix_type") or "numeric").lower()
     if suffix_type == "date_code":
         return _date_code_profile_versions(profile)
-    return sorted(_int_set(profile.get("priority_versions", profile.get("versions", []))))
+    return sorted(
+        _int_set(profile.get("priority_versions", profile.get("versions", [])))
+    )
 
 
 def _date_code_profile_versions(profile: Mapping[str, Any]) -> list[int]:
     tail_width = _date_code_tail_width(profile)
     dates = _profile_priority_dates(profile)
-    tails = sorted(_int_set(profile.get("priority_tails", profile.get("tail_values", []))))
+    tails = sorted(
+        _int_set(profile.get("priority_tails", profile.get("tail_values", [])))
+    )
     if not dates or not tails:
         return []
 
@@ -401,7 +494,7 @@ def _parse_date_code_version(version: int, tail_width: int) -> tuple[str, int] |
     text = str(int(version))
     if len(text) <= tail_width:
         return None
-    date_text = text[: -tail_width]
+    date_text = text[:-tail_width]
     tail_text = text[-tail_width:]
     if len(date_text) != 6:
         return None
@@ -429,7 +522,9 @@ def _profile_priority_dates(profile: Mapping[str, Any]) -> list[date]:
         try:
             dates.add(datetime.strptime(value, "%Y-%m-%d").date())
         except ValueError as exc:
-            raise ProfileUpdateError("priority_dates must use YYYY-MM-DD format.") from exc
+            raise ProfileUpdateError(
+                "priority_dates must use YYYY-MM-DD format."
+            ) from exc
     return sorted(dates)
 
 
@@ -440,7 +535,10 @@ def _versions_look_like_date_code(versions: Iterable[int]) -> bool:
     tail_width = _detect_date_code_tail_width(versions)
     if tail_width is None:
         return False
-    return all(_parse_date_code_version(version, tail_width) is not None for version in versions)
+    return all(
+        _parse_date_code_version(version, tail_width) is not None
+        for version in versions
+    )
 
 
 def _detect_date_code_tail_width(versions: Iterable[int]) -> int | None:
@@ -448,7 +546,10 @@ def _detect_date_code_tail_width(versions: Iterable[int]) -> int | None:
     if not versions:
         return None
     for tail_width in (3, 2, 1):
-        if all(_parse_date_code_version(version, tail_width) is not None for version in versions):
+        if all(
+            _parse_date_code_version(version, tail_width) is not None
+            for version in versions
+        ):
             return tail_width
     return None
 
@@ -458,7 +559,9 @@ def _date_code_tail_width(profile: Mapping[str, Any]) -> int:
     try:
         tail_width = int(value)
     except (TypeError, ValueError) as exc:
-        raise ProfileUpdateError("date_code profile tail_width must be an integer.") from exc
+        raise ProfileUpdateError(
+            "date_code profile tail_width must be an integer."
+        ) from exc
     if tail_width <= 0:
         raise ProfileUpdateError("date_code profile tail_width must be positive.")
     return tail_width
