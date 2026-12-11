@@ -1,0 +1,14 @@
+# ai-memory category configured by the user: RE引擎游戏MOD与解包研究
+# Codex project: re-file-hash-exporter
+workspace = "RE引擎游戏MOD与解包研究"
+project = "re-file-hash-exporter"
+
+[recall]
+default_global = "false"
+
+[briefing]
+inject_on_session_start = "true"
+max_chars = 4000
+
+[capture]
+ignore_paths = [".env", ".env.*", "**/.env", "**/.env.*", "secrets/**"]
